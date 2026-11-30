@@ -114,3 +114,39 @@ private final class CountingNotifier: ChangeNotifier, @unchecked Sendable {
         #expect(try store.stage(0).passLine == 1)
     }
 }
+
+@Suite struct TerminalSeedTests {
+    private func store() throws -> StudyStore {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("studyquest-test-\(UUID().uuidString)")
+        return try StudyStore(database: AppDatabase(url: dir.appendingPathComponent("test.sqlite")), clock: FixedClock(t0),
+                              notifier: NoopChangeNotifier(), sandbox: SandboxRunner(root: dir.appendingPathComponent("sandboxes")))
+    }
+
+    private func terminalProblems(_ store: StudyStore) throws -> [Problem] {
+        try store.pool.read { try Problem.filter(Column("kind") == ProblemKind.terminal.rawValue).fetchAll($0) }
+    }
+
+    @Test func seedTerminalProblemsPassVerification() throws {
+        let store = try store()
+        let problems = try terminalProblems(store)
+        #expect(!problems.isEmpty)
+        for problem in problems {
+            let spec = try #require(problem.sandbox)
+            #expect(try store.sandbox.verify(spec, referenceAnswer: problem.referenceAnswer) == [], "\(problem.prompt)")
+        }
+    }
+
+    @Test func freshDatabaseHasFourTerminalProblems() throws {
+        #expect(try terminalProblems(try store()).count == 4)
+    }
+
+    @Test func migrationBackfillsOnceForExistingDatabase() throws {
+        let store = try store()
+        try store.pool.write { db in
+            try Problem.filter(Column("kind") == ProblemKind.terminal.rawValue).deleteAll(db)
+            try Seeder.insertMissingTerminalProblems(db, now: t0)
+            try Seeder.insertMissingTerminalProblems(db, now: t0)
+        }
+        #expect(try terminalProblems(store).count == 4)
+    }
+}

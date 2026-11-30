@@ -1,3 +1,4 @@
+import Foundation
 import GRDB
 
 enum Migrations {
@@ -246,6 +247,11 @@ enum Migrations {
         // 终端题的沙箱检查规格（JSON）。
         m.registerMigration("v4") { db in
             try db.alter(table: "problem") { $0.add(column: "sandbox", .text) }
+        }
+        // 已有数据库补上阶段 0 的终端题；空库由 Seeder.seedIfEmpty 统一写入。
+        m.registerMigration("v5") { db in
+            guard try Stage.fetchCount(db) > 0 else { return }
+            try Seeder.insertMissingTerminalProblems(db, now: Date())
         }
         return m
     }

@@ -26,6 +26,7 @@ enum Seeder {
             var rubric: String
             var maxScore: Double
             var tags: [String]
+            var sandbox: SandboxSpec?
         }
         var stages: [StageEntry]
         var stageZeroCards: [CardEntry]
@@ -63,7 +64,23 @@ enum Seeder {
             var problem = Problem(
                 stageIndex: 0, moduleId: moduleIds[p.module], kind: p.kind, prompt: p.prompt, options: p.options,
                 referenceAnswer: p.referenceAnswer, rubric: p.rubric, maxScore: p.maxScore,
-                difficulty: p.difficulty, tags: p.tags, source: "seed", createdAt: now)
+                difficulty: p.difficulty, tags: p.tags, source: "seed", createdAt: now, sandbox: p.sandbox)
+            try problem.insert(db)
+        }
+    }
+
+    /// 老库补题：把种子里的终端题补进已有数据库，按 (模块, 题干) 去重。必须在写事务内调用。
+    static func insertMissingTerminalProblems(_ db: Database, now: Date) throws {
+        let payload = try JSONDecoder().decode(Payload.self, from: Data(CurriculumData.json.utf8))
+        let moduleIds = Dictionary(try Module.fetchAll(db).map { ($0.key, $0.id!) }, uniquingKeysWith: { first, _ in first })
+        for p in payload.stageZeroProblems where p.kind == .terminal {
+            let moduleId = moduleIds[p.module]
+            let exists = try Problem.filter(Column("moduleId") == moduleId && Column("prompt") == p.prompt).fetchCount(db) > 0
+            guard !exists else { continue }
+            var problem = Problem(
+                stageIndex: 0, moduleId: moduleId, kind: p.kind, prompt: p.prompt, options: p.options,
+                referenceAnswer: p.referenceAnswer, rubric: p.rubric, maxScore: p.maxScore,
+                difficulty: p.difficulty, tags: p.tags, source: "seed", createdAt: now, sandbox: p.sandbox)
             try problem.insert(db)
         }
     }
