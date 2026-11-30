@@ -110,7 +110,11 @@ enum SidebarItem: String, CaseIterable, Identifiable, Hashable {
         self.registry = ProviderRegistry(store: store, secrets: KeychainStore(), http: URLSessionHTTPClient())
         subscribe()
         refresh()
+        // 只在启动时清理一次终端题工作区，失败不影响使用
+        try? store.cleanUpSandboxes()
     }
+
+    var sandbox: SandboxRunner { store.sandbox }
 
     func refresh() {
         do {

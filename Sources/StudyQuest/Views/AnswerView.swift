@@ -178,7 +178,9 @@ struct AnswerView: View {
             CodeEditor(text: Binding(get: { answers[id] ?? "" }, set: { set(id, $0) }), isEditable: answering)
                 .frame(minHeight: problem.kind == .coding ? 220 : 280)
         case .terminal:
-            Text("终端题")
+            TerminalProblemView(sandbox: model.sandbox, attemptId: attemptId, problem: problem) { history in
+                if history != answers[id] { set(id, history) }
+            }
         }
     }
 

@@ -61,7 +61,16 @@ public final class SandboxRunner: Sendable {
         let fm = FileManager.default
         try fm.createDirectory(at: ws.home, withIntermediateDirectories: true)
         try fm.createDirectory(at: ws.support.appendingPathComponent("tmp"), withIntermediateDirectories: true)
-        try "setopt INC_APPEND_HISTORY\nPROMPT='%~ %# '\n".write(to: ws.support.appendingPathComponent(".zshrc"), atomically: true, encoding: .utf8)
+        // macOS 的 /etc/zshrc 会改写 HISTFILE，且 zsh 默认不保存历史：在本 .zshrc（之后执行）里重新指定。
+        let zshrc = """
+            HISTFILE='\(ws.history.path.replacingOccurrences(of: "'", with: "'\\''"))'
+            HISTSIZE=10000
+            SAVEHIST=10000
+            setopt INC_APPEND_HISTORY
+            PROMPT='%~ %# '
+
+            """
+        try zshrc.write(to: ws.support.appendingPathComponent(".zshrc"), atomically: true, encoding: .utf8)
         try "[user]\n\tname = StudyQuest\n\temail = learner@studyquest.local\n[init]\n\tdefaultBranch = main\n"
             .write(to: ws.support.appendingPathComponent("gitconfig"), atomically: true, encoding: .utf8)
         try "".write(to: ws.history, atomically: true, encoding: .utf8)
@@ -143,10 +152,54 @@ public final class SandboxRunner: Sendable {
         return lines.joined(separator: "\n")
     }
 
+    /// 终端里执行过的命令（作为答案保存）。zsh 的历史文件把部分字节"元化"（0x83 后跟原字节 ^ 0x20），
+    /// 多行命令的换行前加反斜杠，这里还原成普通文本。
+    public func historyText(_ ws: SandboxWorkspace) -> String {
+        guard let raw = try? Data(contentsOf: ws.history) else { return "" }
+        var bytes: [UInt8] = []
+        bytes.reserveCapacity(raw.count)
+        var meta = false
+        for byte in raw {
+            if meta { bytes.append(byte ^ 0x20); meta = false } else if byte == 0x83 { meta = true } else { bytes.append(byte) }
+        }
+        return String(decoding: bytes, as: UTF8.self).replacingOccurrences(of: "\\\n", with: "\n")
+    }
+
     /// 交互终端的启动参数：可执行文件、参数、环境变量（"KEY=VALUE"）。
     public func terminalLaunch(_ ws: SandboxWorkspace) -> (executable: String, args: [String], environment: [String]) {
-        (Self.sandboxExec, ["-f", ws.profile.path, "/bin/zsh", "-c", "cd \"$HOME\" 2>/dev/null; exec /bin/zsh -i"],
+        // $$ 在 exec 后不变：记下 shell 的 pid（也是终端会话 id），关闭时据此结束整个会话。
+        (Self.sandboxExec, ["-f", ws.profile.path, "/bin/zsh", "-c",
+                            "echo $$ > \"$ZDOTDIR/shell.pid\"; cd \"$HOME\" 2>/dev/null; exec /bin/zsh -i"],
          environment(ws).map { "\($0.key)=\($0.value)" }.sorted())
+    }
+
+    /// 结束交互终端（含 vim 等前台作业）：先向 shell 发 HUP，0.5 秒后结束挂在该终端设备上的所有进程。
+    public func terminateTerminal(_ ws: SandboxWorkspace) {
+        let pidFile = ws.support.appendingPathComponent("shell.pid")
+        guard let text = try? String(contentsOf: pidFile, encoding: .utf8),
+              let pid = Int32(text.trimmingCharacters(in: .whitespacesAndNewlines)), pid > 1 else { return }
+        try? FileManager.default.removeItem(at: pidFile)
+        // 终端设备只属于这个内嵌终端；macOS 的 pkill 没有按会话匹配的选项，按设备匹配能覆盖 shell 的所有作业。
+        let tty = Self.output("/bin/ps", ["-o", "tty=", "-p", String(pid)]).trimmingCharacters(in: .whitespacesAndNewlines)
+        kill(-pid, SIGHUP)
+        kill(pid, SIGHUP)
+        DispatchQueue.global().asyncAfter(deadline: .now() + 0.5) {
+            if tty.hasPrefix("ttys") { _ = Self.output("/usr/bin/pkill", ["-KILL", "-t", tty]) }
+            kill(-pid, SIGKILL)
+        }
+    }
+
+    private static func output(_ executable: String, _ args: [String]) -> String {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: executable)
+        process.arguments = args
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        process.standardError = FileHandle.nullDevice
+        guard (try? process.run()) != nil else { return "" }
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        return String(decoding: data, as: UTF8.self)
     }
 
     /// 删除 shouldKeep 返回 false 的 attempt-<id> 目录。
@@ -169,6 +222,8 @@ public final class SandboxRunner: Sendable {
     private func environment(_ ws: SandboxWorkspace) -> [String: String] {
         [
             "HOME": ws.home.path, "ZDOTDIR": ws.support.path, "TMPDIR": ws.support.appendingPathComponent("tmp").path,
+            // zsh 的 here-document 临时文件用 TMPPREFIX（默认 /tmp/zsh），不放进工作区就会被沙箱拒绝
+            "TMPPREFIX": ws.support.appendingPathComponent("tmp/zsh").path,
             "HISTFILE": ws.history.path, "GIT_CONFIG_GLOBAL": ws.support.appendingPathComponent("gitconfig").path,
             "SHELL": "/bin/zsh", "TERM": "xterm-256color", "PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "LANG": "zh_CN.UTF-8",
         ]

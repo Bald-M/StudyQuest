@@ -50,3 +50,34 @@ private func terminal(setup: String? = nil, reference: String, check: String) ->
         #expect(!left.contains { $0.hasPrefix("verify-") })
     }
 }
+
+@Suite struct SandboxCleanupTests {
+    @Test func cleanUpKeepsInProgressAndRecentAttempts() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("studyquest-test-\(UUID().uuidString)")
+        let clock = FixedClock(t0)
+        let store = try StudyStore(database: AppDatabase(url: dir.appendingPathComponent("test.sqlite")), clock: clock,
+                                   notifier: NoopChangeNotifier(), sandbox: SandboxRunner(root: dir.appendingPathComponent("sandboxes")))
+        let input = ProblemInput(stageIndex: 0, moduleKey: nil, kind: .shortAnswer, prompt: "简答", options: nil,
+                                 referenceAnswer: "答", rubric: "标", maxScore: 10, difficulty: .easy, tags: nil)
+        func attempt() throws -> Int64 {
+            let id = try store.createAssignment(AssignmentInput(stageIndex: 0, moduleKey: nil, title: "作业", problemIds: nil,
+                                                                problems: [input]), source: "t")
+            return try store.startAssignment(id: id).id!
+        }
+        let inProgress = try attempt()
+        let recent = try attempt()
+        try store.submit(attemptId: recent)
+        let orphan: Int64 = 9999
+        for id in [inProgress, recent, orphan] { try store.sandbox.prepare(store.sandbox.workspace(attemptId: id, problemId: 1), setup: nil) }
+
+        try store.cleanUpSandboxes()
+        #expect(store.sandbox.exists(store.sandbox.workspace(attemptId: inProgress, problemId: 1)))
+        #expect(store.sandbox.exists(store.sandbox.workspace(attemptId: recent, problemId: 1)))
+        #expect(!store.sandbox.exists(store.sandbox.workspace(attemptId: orphan, problemId: 1)))
+
+        clock.current = t0.addingTimeInterval(31 * 86_400)
+        try store.cleanUpSandboxes()
+        #expect(store.sandbox.exists(store.sandbox.workspace(attemptId: inProgress, problemId: 1)))
+        #expect(!store.sandbox.exists(store.sandbox.workspace(attemptId: recent, problemId: 1)))
+    }
+}

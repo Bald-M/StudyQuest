@@ -199,7 +199,17 @@ struct ResultView: View {
                 if let grade {
                     if !grade.feedback.isEmpty { labeled("反馈", grade.feedback) }
                     ForEach(grade.mistakes, id: \.self) { Text("• \($0)").font(.callout).foregroundStyle(.red) }
-                    Text("判卷模型：\(grade.grader)").font(.caption).foregroundStyle(.secondary)
+                    if grade.grader == "sandbox" {
+                        Text("判卷方式：沙箱自动检查").font(.caption).foregroundStyle(.secondary)
+                        if let raw = try? JSONDecoder().decode(TerminalGradeRaw.self, from: Data(grade.raw.utf8)) {
+                            DisclosureGroup("交卷时的工作区") {
+                                Text(raw.tree).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                        }
+                    } else {
+                        Text("判卷模型：\(grade.grader)").font(.caption).foregroundStyle(.secondary)
+                    }
                     if !grade.raw.isEmpty {
                         DisclosureGroup("原始判卷返回") {
                             Text(grade.raw).font(.system(.caption, design: .monospaced)).textSelection(.enabled)

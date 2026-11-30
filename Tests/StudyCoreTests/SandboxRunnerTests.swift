@@ -80,6 +80,22 @@ private func makeRunner() -> (SandboxRunner, URL) {
         #expect(results[2].passed)
     }
 
+    @Test func interactiveShellWritesHistoryFile() throws {
+        let (runner, _) = makeRunner()
+        let ws = runner.workspace(attemptId: 1, problemId: 1)
+        try runner.prepare(ws, setup: nil)
+        #expect(try runner.run("/bin/zsh -i <<'END'\nmkdir from-terminal\nEND", in: ws, timeout: 10).exitCode == 0)
+        #expect(try String(contentsOf: ws.history, encoding: .utf8).contains("mkdir from-terminal"))
+    }
+
+    @Test func historyTextDecodesZshHistory() throws {
+        let (runner, _) = makeRunner()
+        let ws = runner.workspace(attemptId: 1, problemId: 1)
+        try runner.prepare(ws, setup: nil)
+        #expect(try runner.run("/bin/zsh -i <<'END'\nmkdir 笔记\ncat <<EOF > note.txt\nhello\nEOF\nEND", in: ws, timeout: 10).exitCode == 0)
+        #expect(runner.historyText(ws) == "mkdir 笔记\ncat <<EOF > note.txt\nhello\nEOF\n")
+    }
+
     @Test func cleanupKeepsOnlyRequested() throws {
         let (runner, _) = makeRunner()
         let a = runner.workspace(attemptId: 1, problemId: 1)
