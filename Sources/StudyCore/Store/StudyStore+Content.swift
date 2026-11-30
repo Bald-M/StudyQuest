@@ -95,6 +95,7 @@ extension StudyStore {
     public func createProblems(_ inputs: [ProblemInput], source: String) throws -> [Int64] {
         let (stages, modules) = try catalog()
         try Self.require(inputs.flatMap { ContentValidator.validate($0, stages: stages, modules: modules) })
+        try verifyTerminal(inputs)
         let now = clock.now()
         let ids = try pool.write { try Self.insertProblems(inputs, source: source, modules: modules, now: now, db: $0) }
         notifier.post()
@@ -118,6 +119,7 @@ extension StudyStore {
         errors += ContentValidator.duplicateIdErrors(input.problemIds ?? [])
         errors += (input.problems ?? []).flatMap { ContentValidator.validate($0, stages: stages, modules: modules) }
         try Self.require(errors)
+        try verifyTerminal(input.problems ?? [])
         let now = clock.now()
         let today = clock.today()
         let id = try pool.write { db -> Int64 in
@@ -158,6 +160,7 @@ extension StudyStore {
     public func createExam(_ input: ExamInput, source: String, status: ExamStatus = .ready) throws -> (id: Int64, warnings: [String]) {
         let (stages, modules) = try catalog()
         try Self.require(ContentValidator.validate(input, stages: stages, modules: modules))
+        try verifyTerminal(input.sections.flatMap { $0.problems ?? [] })
         guard let stage = stages.first(where: { $0.index == input.stageIndex }) else { throw StoreError.notFound("阶段 \(input.stageIndex)") }
         let now = clock.now()
         let result = try pool.write { db -> (Int64, [String]) in
@@ -257,6 +260,17 @@ extension StudyStore {
 
     static func require(_ errors: [String]) throws {
         if !errors.isEmpty { throw StoreError.invalid(errors.joined(separator: "；")) }
+    }
+
+    /// 终端题在写库前实测：参考答案须通过全部检查，只跑 setup 不能全部通过。必须在写事务之外调用（会启动子进程）。
+    func verifyTerminal(_ inputs: [ProblemInput]) throws {
+        var errors: [String] = []
+        for input in inputs where input.kind == .terminal {
+            guard let spec = input.sandbox else { continue }
+            let label = String(input.prompt.prefix(20))
+            errors += try sandbox.verify(spec, referenceAnswer: input.referenceAnswer).map { "「\(label)」\($0)" }
+        }
+        try Self.require(errors)
     }
 
     static func moduleId(_ key: String?, in modules: [Module]) -> Int64? {

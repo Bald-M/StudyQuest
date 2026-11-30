@@ -7,7 +7,8 @@ private let t0 = Date(timeIntervalSince1970: 1_800_000_000)
 
 private func makeStore(clock: FixedClock = FixedClock(t0)) throws -> StudyStore {
     let dir = FileManager.default.temporaryDirectory.appendingPathComponent("studyquest-test-\(UUID().uuidString)")
-    return try StudyStore(database: AppDatabase(url: dir.appendingPathComponent("test.sqlite")), clock: clock, notifier: NoopChangeNotifier())
+    return try StudyStore(database: AppDatabase(url: dir.appendingPathComponent("test.sqlite")), clock: clock, notifier: NoopChangeNotifier(),
+                          sandbox: SandboxRunner(root: dir.appendingPathComponent("sandboxes")))
 }
 
 private func problem(stage: Int = 0, prompt: String = "题干", kind: ProblemKind = .shortAnswer, options: [String]? = nil,

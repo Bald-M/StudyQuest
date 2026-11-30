@@ -115,6 +115,23 @@ public final class SandboxRunner: Sendable {
         }
     }
 
+    /// 出题校验：在临时工作区里先只跑 setup（不能全部通过），再跑参考答案（必须全部通过）。返回中文错误列表。
+    public func verify(_ spec: SandboxSpec, referenceAnswer: String) throws -> [String] {
+        let ws = SandboxWorkspace(root: root.appendingPathComponent("verify-\(UUID().uuidString)"))
+        defer { try? FileManager.default.removeItem(at: ws.root) }
+        do { try prepare(ws, setup: spec.setup) } catch SandboxError.setupFailed(let output) {
+            return ["setup 执行失败：\(output)"]
+        }
+        var errors: [String] = []
+        if runChecks(spec.checks, in: ws).allSatisfy(\.passed) { errors.append("只执行 setup 就能通过全部检查") }
+        let reference = try run(referenceAnswer, in: ws, timeout: Self.checkTimeout)
+        if reference.exitCode == nil { errors.append("参考答案执行超时") }
+        for result in runChecks(spec.checks, in: ws) where !result.passed {
+            errors.append("参考答案没有通过检查：\(result.description)")
+        }
+        return errors
+    }
+
     /// home/ 下的目录树（相对路径，前 200 行）。
     public func tree(_ ws: SandboxWorkspace) -> String {
         guard let enumerator = FileManager.default.enumerator(atPath: ws.home.path) else { return "（工作区为空）" }
