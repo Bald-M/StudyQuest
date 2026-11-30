@@ -22,9 +22,11 @@ public struct ProblemInput: Codable, Sendable {
     public var maxScore: Double
     public var difficulty: Difficulty
     public var tags: [String]?
-    public init(stageIndex: Int, moduleKey: String?, kind: ProblemKind, prompt: String, options: [String]?, referenceAnswer: String, rubric: String, maxScore: Double, difficulty: Difficulty, tags: [String]?) {
+    public var sandbox: SandboxSpec?
+    public init(stageIndex: Int, moduleKey: String?, kind: ProblemKind, prompt: String, options: [String]?, referenceAnswer: String, rubric: String, maxScore: Double, difficulty: Difficulty, tags: [String]?, sandbox: SandboxSpec? = nil) {
         self.stageIndex = stageIndex; self.moduleKey = moduleKey; self.kind = kind; self.prompt = prompt; self.options = options
         self.referenceAnswer = referenceAnswer; self.rubric = rubric; self.maxScore = maxScore; self.difficulty = difficulty; self.tags = tags
+        self.sandbox = sandbox
     }
 }
 
@@ -74,6 +76,22 @@ public enum ContentValidator {
         }
         if p.kind == .singleChoice || p.kind == .multipleChoice, (p.options?.count ?? 0) < 2 {
             errors.append("选择题至少需要 2 个选项")
+        }
+        errors += sandboxErrors(p)
+        return errors
+    }
+
+    private static func sandboxErrors(_ p: ProblemInput) -> [String] {
+        guard p.kind == .terminal else { return p.sandbox == nil ? [] : ["只有终端题可以带 sandbox"] }
+        guard let spec = p.sandbox else { return ["终端题必须提供 sandbox 检查"] }
+        guard !spec.checks.isEmpty else { return ["终端题至少需要 1 个检查"] }
+        var errors: [String] = []
+        if spec.checks.contains(where: { $0.command.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) {
+            errors.append("检查命令不能为空")
+        }
+        let total = spec.checks.reduce(0) { $0 + $1.points }
+        if abs(total - p.maxScore) > 0.0001 {
+            errors.append("检查分值之和（\(NumberText.score(total))）必须等于满分（\(NumberText.score(p.maxScore))）")
         }
         return errors
     }

@@ -243,6 +243,10 @@ enum Migrations {
             try db.execute(sql: "INSERT INTO textbookPdf (textbookId, data) SELECT id, pdfData FROM textbook WHERE pdfData IS NOT NULL")
             try db.alter(table: "textbook") { $0.drop(column: "pdfData") }
         }
+        // 终端题的沙箱检查规格（JSON）。
+        m.registerMigration("v4") { db in
+            try db.alter(table: "problem") { $0.add(column: "sandbox", .text) }
+        }
         return m
     }
 }

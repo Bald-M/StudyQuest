@@ -269,7 +269,8 @@ extension StudyStore {
             var problem = Problem(
                 stageIndex: input.stageIndex, moduleId: moduleId(input.moduleKey, in: modules), kind: input.kind,
                 prompt: input.prompt, options: input.options ?? [], referenceAnswer: input.referenceAnswer, rubric: input.rubric,
-                maxScore: input.maxScore, difficulty: input.difficulty, tags: input.tags ?? [], source: source, createdAt: now, sectionId: sectionId)
+                maxScore: input.maxScore, difficulty: input.difficulty, tags: input.tags ?? [], source: source, createdAt: now, sectionId: sectionId,
+                sandbox: input.sandbox)
             try problem.insert(db)
             return problem.id!
         }

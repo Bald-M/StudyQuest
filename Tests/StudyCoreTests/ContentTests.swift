@@ -17,6 +17,46 @@ private func problem(stage: Int = 0, prompt: String = "题干", kind: ProblemKin
 }
 
 @Suite struct ContentTests {
+    private func terminalInput(points: Double = 10) -> ProblemInput {
+        var p = ProblemInput(stageIndex: 0, moduleKey: "s0.terminal", kind: .terminal, prompt: "建目录", options: nil,
+                             referenceAnswer: "mkdir -p a/b/c", rubric: "", maxScore: 10, difficulty: .easy, tags: nil)
+        p.sandbox = SandboxSpec(setup: nil, checks: [SandboxCheck(description: "有 a/b/c", command: "test -d a/b/c", points: points)])
+        return p
+    }
+
+    @Test func terminalProblemRequiresSandboxWithMatchingPoints() throws {
+        let store = try makeStore()
+        let stages = try store.stages()
+        let modules = try stages.flatMap { try store.modules(stage: $0.index) }
+        var p = terminalInput(points: 6)
+        #expect(ContentValidator.validate(p, stages: stages, modules: modules).contains("检查分值之和（6）必须等于满分（10）"))
+        p.sandbox = nil
+        #expect(ContentValidator.validate(p, stages: stages, modules: modules).contains("终端题必须提供 sandbox 检查"))
+        p.sandbox = SandboxSpec(setup: nil, checks: [])
+        #expect(ContentValidator.validate(p, stages: stages, modules: modules).contains("终端题至少需要 1 个检查"))
+        p.sandbox = SandboxSpec(setup: nil, checks: [SandboxCheck(description: "空", command: "  ", points: 10)])
+        #expect(ContentValidator.validate(p, stages: stages, modules: modules).contains("检查命令不能为空"))
+        #expect(ContentValidator.validate(terminalInput(), stages: stages, modules: modules).isEmpty)
+    }
+
+    @Test func nonTerminalProblemRejectsSandbox() throws {
+        let store = try makeStore()
+        let stages = try store.stages()
+        let modules = try stages.flatMap { try store.modules(stage: $0.index) }
+        var p = problem()
+        p.sandbox = terminalInput().sandbox
+        #expect(ContentValidator.validate(p, stages: stages, modules: modules).contains("只有终端题可以带 sandbox"))
+    }
+
+    @Test func sandboxRoundTripsThroughDatabase() throws {
+        let store = try makeStore()
+        let input = terminalInput()
+        let ids = try store.createProblems([input], source: "test")
+        let saved = try #require(try store.problems(ids: ids).first)
+        #expect(saved.kind == .terminal)
+        #expect(saved.sandbox == input.sandbox)
+    }
+
     @Test func validatorCatchesBadInput() throws {
         let store = try makeStore()
         let stages = try store.stages()

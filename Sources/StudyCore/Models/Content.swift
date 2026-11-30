@@ -28,7 +28,22 @@ public struct CardReview: Codable, FetchableRecord, MutablePersistableRecord, Id
 }
 
 public enum ProblemKind: String, Codable, DatabaseValueConvertible, Sendable {
-    case singleChoice, multipleChoice, shortAnswer, coding, project
+    case singleChoice, multipleChoice, shortAnswer, coding, project, terminal
+}
+
+/// 终端题的一个检查项：在工作区里执行的 shell 命令，退出码为 0 即通过。
+public struct SandboxCheck: Codable, Equatable, Sendable {
+    public var description: String
+    public var command: String
+    public var points: Double
+    public init(description: String, command: String, points: Double) { self.description = description; self.command = command; self.points = points }
+}
+
+/// 终端题的沙箱规格：`setup` 准备初始文件，`checks` 交卷后判分。
+public struct SandboxSpec: Codable, Equatable, Sendable {
+    public var setup: String?
+    public var checks: [SandboxCheck]
+    public init(setup: String?, checks: [SandboxCheck]) { self.setup = setup; self.checks = checks }
 }
 public enum Difficulty: String, Codable, DatabaseValueConvertible, Sendable { case easy, medium, hard }
 
@@ -47,7 +62,9 @@ public struct Problem: Codable, FetchableRecord, MutablePersistableRecord, Ident
     public var source: String
     public var createdAt: Date
     public var sectionId: Int64?
-    public init(id: Int64? = nil, stageIndex: Int, moduleId: Int64? = nil, kind: ProblemKind, prompt: String, options: [String], referenceAnswer: String, rubric: String, maxScore: Double, difficulty: Difficulty, tags: [String], source: String, createdAt: Date, sectionId: Int64? = nil) { self.id = id; self.stageIndex = stageIndex; self.moduleId = moduleId; self.kind = kind; self.prompt = prompt; self.options = options; self.referenceAnswer = referenceAnswer; self.rubric = rubric; self.maxScore = maxScore; self.difficulty = difficulty; self.tags = tags; self.source = source; self.createdAt = createdAt; self.sectionId = sectionId }
+    /// 仅终端题使用。
+    public var sandbox: SandboxSpec?
+    public init(id: Int64? = nil, stageIndex: Int, moduleId: Int64? = nil, kind: ProblemKind, prompt: String, options: [String], referenceAnswer: String, rubric: String, maxScore: Double, difficulty: Difficulty, tags: [String], source: String, createdAt: Date, sectionId: Int64? = nil, sandbox: SandboxSpec? = nil) { self.id = id; self.stageIndex = stageIndex; self.moduleId = moduleId; self.kind = kind; self.prompt = prompt; self.options = options; self.referenceAnswer = referenceAnswer; self.rubric = rubric; self.maxScore = maxScore; self.difficulty = difficulty; self.tags = tags; self.source = source; self.createdAt = createdAt; self.sectionId = sectionId; self.sandbox = sandbox }
     public static let databaseTableName = "problem"
     public mutating func didInsert(_ inserted: InsertionSuccess) { id = inserted.rowID }
 }
