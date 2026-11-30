@@ -7,7 +7,69 @@ private func makeRunner() -> (SandboxRunner, URL) {
     return (SandboxRunner(root: root), root)
 }
 
+/// 像 SwiftTerm 一样在伪终端里启动交互终端（用 script 提供 pty），返回 shell 的 pid。
+func startTerminal(_ runner: SandboxRunner, _ ws: SandboxWorkspace) throws -> (Process, Int32) {
+    let launch = runner.terminalLaunch(ws)
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: "/usr/bin/script")
+    process.arguments = ["-q", "/dev/null", launch.executable] + launch.args
+    process.environment = Dictionary(uniqueKeysWithValues: launch.environment.map {
+        let parts = $0.split(separator: "=", maxSplits: 1).map(String.init); return (parts[0], parts.count > 1 ? parts[1] : "")
+    })
+    process.standardInput = Pipe()  // 保持打开，zsh -i 一直等输入
+    process.standardOutput = FileHandle.nullDevice
+    try process.run()
+    for _ in 0..<200 {
+        if let text = try? String(contentsOf: ws.shellPidFile, encoding: .utf8), let pid = Int32(text.split(separator: " ").first ?? "") {
+            usleep(300_000)
+            return (process, pid)
+        }
+        usleep(20_000)
+    }
+    throw SandboxError.unavailable("终端没有启动")
+}
+
+func isAlive(_ pid: Int32) -> Bool { kill(pid, 0) == 0 }
+
 @Suite struct SandboxRunnerTests {
+    @Test func profileIsNotWritableFromWorkspace() throws {
+        let (runner, _) = makeRunner()
+        let ws = runner.workspace(attemptId: 1, problemId: 1)
+        try runner.prepare(ws, setup: nil)
+        let profile = ws.profile.path
+        #expect(try runner.run("printf '(version 1)(allow default)' > '\(profile)'", in: ws, timeout: 10).exitCode != 0)
+        try runner.run("rm -rf ~/../* ~/../.[!.]*", in: ws, timeout: 10)
+        #expect(runner.exists(ws))
+        #expect(try String(contentsOf: ws.profile, encoding: .utf8).contains("deny file-write"))
+    }
+
+    @Test func terminateTerminalEndsInteractiveShell() throws {
+        let (runner, _) = makeRunner()
+        let ws = runner.workspace(attemptId: 1, problemId: 1)
+        try runner.prepare(ws, setup: nil)
+        let (process, pid) = try startTerminal(runner, ws)
+        defer { process.terminate() }
+        #expect(isAlive(pid))
+        runner.terminateTerminal(ws)
+        #expect(!isAlive(pid))
+    }
+
+    @Test func stalePidFileDoesNotKillOtherProcesses() throws {
+        let (runner, _) = makeRunner()
+        let ws = runner.workspace(attemptId: 1, problemId: 1)
+        try runner.prepare(ws, setup: nil)
+        let sleeper = Process()
+        sleeper.executableURL = URL(fileURLWithPath: "/bin/sleep")
+        sleeper.arguments = ["30"]
+        try sleeper.run()
+        defer { sleeper.terminate() }
+        try "\(sleeper.processIdentifier) /dev/ttys999\n".write(to: ws.shellPidFile, atomically: true, encoding: .utf8)
+        runner.terminateTerminal(ws)
+        usleep(200_000)
+        #expect(sleeper.isRunning)
+    }
+
+
     @Test func writesInsideWorkspaceOnly() throws {
         let (runner, root) = makeRunner()
         let ws = runner.workspace(attemptId: 1, problemId: 1)
@@ -17,6 +79,18 @@ private func makeRunner() -> (SandboxRunner, URL) {
         let outside = root.deletingLastPathComponent().appendingPathComponent("escape-\(UUID().uuidString)")
         #expect(try runner.run("touch '\(outside.path)'", in: ws, timeout: 10).exitCode != 0)
         #expect(!FileManager.default.fileExists(atPath: outside.path))
+    }
+
+    @Test func preferencesCannotBeWrittenThroughDefaults() throws {
+        let (runner, _) = makeRunner()
+        let ws = runner.workspace(attemptId: 1, problemId: 1)
+        try runner.prepare(ws, setup: nil)
+        let domain = "local.studyquest.sandboxprobe.\(UUID().uuidString)"
+        let plist = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Preferences/\(domain).plist")
+        defer { try? FileManager.default.removeItem(at: plist) }
+        #expect(try runner.run("defaults write \(domain) k v", in: ws, timeout: 10).exitCode != 0)
+        usleep(500_000)
+        #expect(!FileManager.default.fileExists(atPath: plist.path))
     }
 
     @Test func networkIsDenied() throws {

@@ -1,11 +1,15 @@
 import Foundation
 
-/// 一道终端题的工作区：`root` 是沙箱放行写入的范围，`home` 是学习者看到的 `~`，`support` 放历史、临时文件和配置。
+/// 一道终端题的工作区。`work` 是沙箱放行写入的范围：`home` 是学习者看到的 `~`，`support` 放历史、临时文件和配置。
+/// 沙箱配置和 shell pid 放在 `work` 之外的 `control`，学习者改不了。
 public struct SandboxWorkspace: Sendable, Equatable {
     public let root: URL
-    public var home: URL { root.appendingPathComponent("home") }
-    public var support: URL { root.appendingPathComponent(".support") }
-    var profile: URL { support.appendingPathComponent("profile.sb") }
+    var work: URL { root.appendingPathComponent("work") }
+    public var home: URL { work.appendingPathComponent("home") }
+    public var support: URL { work.appendingPathComponent(".support") }
+    var control: URL { root.appendingPathComponent(".control") }
+    var profile: URL { control.appendingPathComponent("profile.sb") }
+    var shellPidFile: URL { control.appendingPathComponent("shell.pid") }
     public var history: URL { support.appendingPathComponent("history") }
     public init(root: URL) { self.root = root }
 }
@@ -60,6 +64,7 @@ public final class SandboxRunner: Sendable {
         guard !exists(ws) else { return }
         let fm = FileManager.default
         try fm.createDirectory(at: ws.home, withIntermediateDirectories: true)
+        try fm.createDirectory(at: ws.control, withIntermediateDirectories: true)
         try fm.createDirectory(at: ws.support.appendingPathComponent("tmp"), withIntermediateDirectories: true)
         // macOS 的 /etc/zshrc 会改写 HISTFILE，且 zsh 默认不保存历史：在本 .zshrc（之后执行）里重新指定。
         let zshrc = """
@@ -74,7 +79,7 @@ public final class SandboxRunner: Sendable {
         try "[user]\n\tname = StudyQuest\n\temail = learner@studyquest.local\n[init]\n\tdefaultBranch = main\n"
             .write(to: ws.support.appendingPathComponent("gitconfig"), atomically: true, encoding: .utf8)
         try "".write(to: ws.history, atomically: true, encoding: .utf8)
-        try SandboxProfile.text(for: Self.realPath(ws.root))
+        try SandboxProfile.text(for: Self.realPath(ws.work))
             .write(to: ws.profile, atomically: true, encoding: .utf8)
         if let setup, !setup.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             let result = try run(setup, in: ws, timeout: Self.checkTimeout)
@@ -105,7 +110,7 @@ public final class SandboxRunner: Sendable {
         guard FileManager.default.isExecutableFile(atPath: Self.sandboxExec) else {
             throw SandboxError.unavailable("找不到 \(Self.sandboxExec)")
         }
-        let cwd = FileManager.default.fileExists(atPath: ws.home.path) ? ws.home : ws.root
+        let cwd = FileManager.default.fileExists(atPath: ws.home.path) ? ws.home : ws.work
         let result = try ProcessRunner.run(
             executable: Self.sandboxExec, args: ["-f", ws.profile.path, "/bin/zsh", "-f", "-c", script],
             environment: environment(ws), directory: cwd.path, timeout: timeout, outputLimit: Self.outputLimit)
@@ -166,27 +171,29 @@ public final class SandboxRunner: Sendable {
     }
 
     /// 交互终端的启动参数：可执行文件、参数、环境变量（"KEY=VALUE"）。
+    /// 先在沙箱外用 sh 把自己的 pid 和终端设备写进 control（exec 后 pid 不变），再 exec 进沙箱里的 zsh。
     public func terminalLaunch(_ ws: SandboxWorkspace) -> (executable: String, args: [String], environment: [String]) {
-        // $$ 在 exec 后不变：记下 shell 的 pid（也是终端会话 id），关闭时据此结束整个会话。
-        (Self.sandboxExec, ["-f", ws.profile.path, "/bin/zsh", "-c",
-                            "echo $$ > \"$ZDOTDIR/shell.pid\"; cd \"$HOME\" 2>/dev/null; exec /bin/zsh -i"],
-         environment(ws).map { "\($0.key)=\($0.value)" }.sorted())
+        let script = #"echo "$$ $(tty)" > "$1"; exec /usr/bin/sandbox-exec -f "$2" /bin/zsh -c 'cd "$HOME" 2>/dev/null; exec /bin/zsh -i'"#
+        return ("/bin/sh", ["-c", script, "sh", ws.shellPidFile.path, ws.profile.path],
+                environment(ws).map { "\($0.key)=\($0.value)" }.sorted())
     }
 
-    /// 结束交互终端（含 vim 等前台作业）：先向 shell 发 HUP，0.5 秒后结束挂在该终端设备上的所有进程。
+    /// 结束交互终端（含 vim 等前台作业）：先 HUP，0.3 秒后结束挂在该终端设备上的所有进程。同步执行。
+    /// pid 文件里记的进程必须仍是在同一终端设备上的 zsh 才动手，避免 pid 被系统复用后误杀别的进程。
     public func terminateTerminal(_ ws: SandboxWorkspace) {
-        let pidFile = ws.support.appendingPathComponent("shell.pid")
-        guard let text = try? String(contentsOf: pidFile, encoding: .utf8),
-              let pid = Int32(text.trimmingCharacters(in: .whitespacesAndNewlines)), pid > 1 else { return }
-        try? FileManager.default.removeItem(at: pidFile)
-        // 终端设备只属于这个内嵌终端；macOS 的 pkill 没有按会话匹配的选项，按设备匹配能覆盖 shell 的所有作业。
-        let tty = Self.output("/bin/ps", ["-o", "tty=", "-p", String(pid)]).trimmingCharacters(in: .whitespacesAndNewlines)
-        kill(-pid, SIGHUP)
+        guard let text = try? String(contentsOf: ws.shellPidFile, encoding: .utf8) else { return }
+        try? FileManager.default.removeItem(at: ws.shellPidFile)
+        let parts = text.split(whereSeparator: \.isWhitespace).map(String.init)
+        guard parts.count == 2, let pid = Int32(parts[0]), pid > 1, parts[1].hasPrefix("/dev/ttys") else { return }
+        let tty = String(parts[1].dropFirst("/dev/".count))
+        let info = Self.output("/bin/ps", ["-o", "tty=,comm=", "-p", String(pid)]).split(whereSeparator: \.isWhitespace)
+        guard info.count == 2, info[0] == tty, info[1].hasSuffix("zsh") else { return }
+        // macOS 的 pkill 没有按会话匹配的选项；终端设备只属于这个内嵌终端，按设备匹配能覆盖 shell 的所有作业。
         kill(pid, SIGHUP)
-        DispatchQueue.global().asyncAfter(deadline: .now() + 0.5) {
-            if tty.hasPrefix("ttys") { _ = Self.output("/usr/bin/pkill", ["-KILL", "-t", tty]) }
-            kill(-pid, SIGKILL)
-        }
+        kill(-pid, SIGHUP)
+        usleep(300_000)
+        _ = Self.output("/usr/bin/pkill", ["-KILL", "-t", tty])
+        kill(-pid, SIGKILL)
     }
 
     private static func output(_ executable: String, _ args: [String]) -> String {

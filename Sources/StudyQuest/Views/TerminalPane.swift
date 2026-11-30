@@ -35,7 +35,8 @@ struct TerminalPane: NSViewRepresentable {
 
     static func dismantleNSView(_ nsView: LocalProcessTerminalView, coordinator: Coordinator) {
         if let monitor = coordinator.wheelMonitor { NSEvent.removeMonitor(monitor) }
-        coordinator.sandbox.terminateTerminal(coordinator.workspace)
+        let (sandbox, workspace) = (coordinator.sandbox, coordinator.workspace)
+        DispatchQueue.global().async { sandbox.terminateTerminal(workspace) }
     }
 }
 

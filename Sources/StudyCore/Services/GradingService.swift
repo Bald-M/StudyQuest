@@ -110,6 +110,8 @@ public final class GradingService {
     private func gradeTerminal(attemptId: Int64, problem: Problem) throws {
         let sandbox = store.sandbox
         let ws = sandbox.workspace(attemptId: attemptId, problemId: problem.id!)
+        // 先结束还开着的终端：之后工作区状态固定，判分结果确定
+        sandbox.terminateTerminal(ws)
         try sandbox.prepare(ws, setup: problem.sandbox?.setup)
         let results = sandbox.runChecks(problem.sandbox?.checks ?? [], in: ws)
         let raw = TerminalGradeRaw(checks: results, tree: sandbox.tree(ws))

@@ -174,6 +174,16 @@ private func terminalAttempt(_ store: StudyStore) throws -> (attemptId: Int64, t
         #expect(!store.sandbox.exists(store.sandbox.workspace(attemptId: attemptId, problemId: terminalId)))
     }
 
+    @Test func gradingEndsOpenTerminal() async throws {
+        let store = try terminalStore()
+        let (attemptId, terminalId, _) = try terminalAttempt(store)
+        let ws = store.sandbox.workspace(attemptId: attemptId, problemId: terminalId)
+        let (process, pid) = try startTerminal(store.sandbox, ws)
+        defer { process.terminate() }
+        _ = await GradingService(store: store, model: { throw AIError.notConfigured("未配置") }).grade(attemptId: attemptId)
+        #expect(!isAlive(pid))
+    }
+
     @Test func regradeWithoutWorkspaceFails() async throws {
         let store = try terminalStore()
         let (attemptId, terminalId, _) = try terminalAttempt(store)

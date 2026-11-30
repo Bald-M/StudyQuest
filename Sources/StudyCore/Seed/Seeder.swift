@@ -77,11 +77,16 @@ enum Seeder {
             let moduleId = moduleIds[p.module]
             let exists = try Problem.filter(Column("moduleId") == moduleId && Column("prompt") == p.prompt).fetchCount(db) > 0
             guard !exists else { continue }
-            var problem = Problem(
-                stageIndex: 0, moduleId: moduleId, kind: p.kind, prompt: p.prompt, options: p.options,
-                referenceAnswer: p.referenceAnswer, rubric: p.rubric, maxScore: p.maxScore,
-                difficulty: p.difficulty, tags: p.tags, source: "seed", createdAt: now, sandbox: p.sandbox)
-            try problem.insert(db)
+            // 迁移 v5 调用：用原始 SQL 和固定列名，以后 Problem 加字段时老库升级仍能按顺序跑过 v5。
+            func json<T: Encodable>(_ value: T) throws -> String { String(decoding: try JSONEncoder().encode(value), as: UTF8.self) }
+            try db.execute(
+                sql: """
+                    INSERT INTO problem (stageIndex, moduleId, kind, prompt, options, referenceAnswer, rubric, maxScore,
+                                         difficulty, tags, source, createdAt, sectionId, sandbox)
+                    VALUES (0, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'seed', ?, NULL, ?)
+                    """,
+                arguments: [moduleId, p.kind.rawValue, p.prompt, try json(p.options), p.referenceAnswer, p.rubric, p.maxScore,
+                            p.difficulty.rawValue, try json(p.tags), now, try p.sandbox.map(json)])
         }
     }
 }

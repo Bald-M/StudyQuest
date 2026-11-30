@@ -1,6 +1,7 @@
 import Foundation
 
-/// `sandbox-exec` 的配置：只允许写 `root`（本题工作区）和几个终端设备，禁止联网。
+/// `sandbox-exec` 的配置：只允许写 `root`（本题工作区）和几个终端设备，禁止联网；
+/// 也禁止经 cfprefsd 写偏好设置、发送 Apple Events（这些经系统服务代写，文件规则管不到）。
 enum SandboxProfile {
     static func text(for root: URL) -> String {
         """
@@ -15,6 +16,10 @@ enum SandboxProfile {
             (literal "/dev/ptmx")
             (literal "/dev/dtracehelper"))
         (deny network*)
+        (deny appleevent-send)
+        (deny mach-lookup
+            (global-name "com.apple.cfprefsd.daemon")
+            (global-name "com.apple.cfprefsd.agent"))
         """
     }
 
