@@ -112,6 +112,10 @@ public struct ToolHandlers {
         if let stray = args.grades.first(where: { !ids.contains($0.problemId) }) {
             throw StoreError.invalid("题目 \(stray.problemId) 不在这次作答中")
         }
+        let terminalIds = Set(detail.items.filter { $0.problem.kind == .terminal }.compactMap(\.problem.id))
+        if let terminal = args.grades.first(where: { terminalIds.contains($0.problemId) }) {
+            throw StoreError.invalid("题目 \(terminal.problemId) 是终端题，终端题由应用自动判分，不能通过 MCP 提交成绩")
+        }
         guard case .array(let rawGrades)? = arguments["grades"] else { throw StoreError.invalid("grades 必须是数组") }
         let grader = mcpName
         for (grade, raw) in zip(args.grades, rawGrades) {

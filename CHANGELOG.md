@@ -22,6 +22,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Database export and restore from Settings.
 - One-click MCP connect for Claude Code, Codex, and DeepSeek Harness from Settings.
 - Provider editor: pick the model from a dropdown filled from the provider's model list, or type it in.
+- Terminal problems: answer in a real zsh embedded in the answer page, sandboxed to a per-problem workspace (no writes elsewhere, no network). On submit, check commands grade the actual result automatically, without AI. Stage 0 gets four seeded terminal and Git problems; MCP `create_problems` accepts `kind: "terminal"` and verifies the reference answer in the sandbox before saving.
 
 ### Changed
 

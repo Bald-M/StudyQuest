@@ -62,13 +62,23 @@ public final class GradingService {
             report.fail(0, error)
             return report
         }
-        guard !pending.isEmpty else { return report }
+        // 终端题按沙箱检查判分，不需要 AI 服务商。
+        for problem in pending where problem.kind == .terminal {
+            do {
+                try gradeTerminal(attemptId: attemptId, problem: problem)
+                report.graded += 1
+            } catch {
+                report.fail(problem.id!, error)
+            }
+        }
+        let aiPending = pending.filter { $0.kind != .terminal }
+        guard !aiPending.isEmpty else { return report }
         let chat: ChatModel
         do { chat = try model() } catch {
-            for problem in pending { report.fail(problem.id!, error) }
+            for problem in aiPending { report.fail(problem.id!, error) }
             return report
         }
-        for problem in pending {
+        for problem in aiPending {
             do {
                 try await gradeOne(chat, attemptId: attemptId, problem: problem, answer: answers[problem.id!] ?? "")
                 report.graded += 1
@@ -86,7 +96,30 @@ public final class GradingService {
         guard let item = detail.items.first(where: { $0.problem.id == problemId }) else {
             throw StoreError.invalid("题目 \(problemId) 不在这次作答中")
         }
+        if item.problem.kind == .terminal {
+            guard store.sandbox.exists(store.sandbox.workspace(attemptId: attemptId, problemId: problemId)) else {
+                throw StoreError.invalid("工作区已清理，无法重判")
+            }
+            try gradeTerminal(attemptId: attemptId, problem: item.problem)
+            return
+        }
         try await gradeOne(try model(), attemptId: attemptId, problem: item.problem, answer: item.answer ?? "")
+    }
+
+    /// 在工作区里逐项跑检查，记录成绩后删除工作区（记录失败则保留，便于重判）。没打开过终端的也照常建好再检查。
+    private func gradeTerminal(attemptId: Int64, problem: Problem) throws {
+        let sandbox = store.sandbox
+        let ws = sandbox.workspace(attemptId: attemptId, problemId: problem.id!)
+        // 先结束还开着的终端：之后工作区状态固定，判分结果确定
+        sandbox.terminateTerminal(ws)
+        try sandbox.prepare(ws, setup: problem.sandbox?.setup)
+        let results = sandbox.runChecks(problem.sandbox?.checks ?? [], in: ws)
+        let raw = TerminalGradeRaw(checks: results, tree: sandbox.tree(ws))
+        let rawText = String(decoding: try JSONEncoder().encode(raw), as: UTF8.self)
+        let feedback = results.map { "\($0.passed ? "✓" : "✗") \($0.description)" }.joined(separator: "\n")
+        try store.recordGrade(attemptId: attemptId, problemId: problem.id!, score: results.filter(\.passed).reduce(0) { $0 + $1.points },
+                              feedback: feedback, mistakes: results.filter { !$0.passed }.map(\.description), grader: "sandbox", raw: rawText)
+        sandbox.remove(ws)
     }
 
     private static func answers(_ detail: AttemptDetail) -> [Int64: String] {

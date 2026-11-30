@@ -130,3 +130,89 @@ private func submittedAttempt(_ store: StudyStore) throws -> (attemptId: Int64, 
         #expect(throws: AIError.self) { try GradeParser.parse(#"{"score": 1}"#) }
     }
 }
+
+private func terminalStore() throws -> StudyStore {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("studyquest-test-\(UUID().uuidString)")
+    return try StudyStore(database: AppDatabase(url: dir.appendingPathComponent("test.sqlite")), clock: FixedClock(t0),
+                          notifier: NoopChangeNotifier(), sandbox: SandboxRunner(root: dir.appendingPathComponent("sandboxes")))
+}
+
+/// 一道终端题（a 4 分、b 6 分）加一道简答题的作业；终端题工作区里只建了 a，已交卷。
+private func terminalAttempt(_ store: StudyStore) throws -> (attemptId: Int64, terminalId: Int64, shortId: Int64) {
+    let terminal = ProblemInput(
+        stageIndex: 0, moduleKey: "s0.terminal", kind: .terminal, prompt: "建 a 和 b", options: nil, referenceAnswer: "mkdir a b",
+        rubric: "", maxScore: 10, difficulty: .easy, tags: nil,
+        sandbox: SandboxSpec(setup: nil, checks: [SandboxCheck(description: "a", command: "test -d a", points: 4),
+                                                  SandboxCheck(description: "b", command: "test -d b", points: 6)]))
+    let short = ProblemInput(stageIndex: 0, moduleKey: "s0.terminal", kind: .shortAnswer, prompt: "简答", options: nil,
+                             referenceAnswer: "答", rubric: "标", maxScore: 10, difficulty: .easy, tags: nil)
+    let id = try store.createAssignment(AssignmentInput(stageIndex: 0, moduleKey: nil, title: "作业", problemIds: nil,
+                                                        problems: [terminal, short]), source: "test")
+    let attempt = try store.startAssignment(id: id)
+    let items = try store.attemptDetail(id: attempt.id!).items
+    let terminalId = try #require(items.first { $0.problem.kind == .terminal }?.problem.id)
+    let shortId = try #require(items.first { $0.problem.kind == .shortAnswer }?.problem.id)
+    let ws = store.sandbox.workspace(attemptId: attempt.id!, problemId: terminalId)
+    try store.sandbox.prepare(ws, setup: nil)
+    try store.sandbox.run("mkdir a", in: ws, timeout: 10)
+    try store.saveAnswer(attemptId: attempt.id!, problemId: shortId, answer: "我的答案")
+    try store.submit(attemptId: attempt.id!)
+    return (attempt.id!, terminalId, shortId)
+}
+
+@Suite struct TerminalGradingTests {
+    @Test func terminalGradedWithoutModel() async throws {
+        let store = try terminalStore()
+        let (attemptId, terminalId, shortId) = try terminalAttempt(store)
+        let report = await GradingService(store: store, model: { throw AIError.notConfigured("未配置") }).grade(attemptId: attemptId)
+        #expect(report.graded == 1)
+        #expect(report.failed.map(\.problemId) == [shortId])
+        let grade = try #require(try store.attemptDetail(id: attemptId).items.first { $0.problem.id == terminalId }?.grades.last)
+        #expect(grade.score == 4 && grade.grader == "sandbox" && grade.mistakes == ["b"])
+        let raw = try JSONDecoder().decode(TerminalGradeRaw.self, from: Data(grade.raw.utf8))
+        #expect(raw.checks.count == 2 && raw.tree.contains("./a"))
+        #expect(!store.sandbox.exists(store.sandbox.workspace(attemptId: attemptId, problemId: terminalId)))
+    }
+
+    @Test func gradingEndsOpenTerminal() async throws {
+        let store = try terminalStore()
+        let (attemptId, terminalId, _) = try terminalAttempt(store)
+        let ws = store.sandbox.workspace(attemptId: attemptId, problemId: terminalId)
+        let (process, pid) = try startTerminal(store.sandbox, ws)
+        defer { process.terminate() }
+        _ = await GradingService(store: store, model: { throw AIError.notConfigured("未配置") }).grade(attemptId: attemptId)
+        #expect(!isAlive(pid))
+    }
+
+    @Test func regradeWithoutWorkspaceFails() async throws {
+        let store = try terminalStore()
+        let (attemptId, terminalId, _) = try terminalAttempt(store)
+        let service = GradingService(store: store, model: { throw AIError.notConfigured("未配置") })
+        _ = await service.grade(attemptId: attemptId)
+        await #expect(throws: StoreError.invalid("工作区已清理，无法重判")) {
+            try await service.regrade(attemptId: attemptId, problemId: terminalId)
+        }
+        #expect(try store.attemptDetail(id: attemptId).items.first { $0.problem.id == terminalId }?.grades.count == 1)
+    }
+
+    @Test func regradeWithWorkspaceRechecks() async throws {
+        let store = try terminalStore()
+        let (attemptId, terminalId, _) = try terminalAttempt(store)
+        let service = GradingService(store: store, model: { throw AIError.notConfigured("未配置") })
+        _ = await service.grade(attemptId: attemptId)
+        let ws = store.sandbox.workspace(attemptId: attemptId, problemId: terminalId)
+        try store.sandbox.prepare(ws, setup: nil)
+        try store.sandbox.run("mkdir a b", in: ws, timeout: 10)
+        try await service.regrade(attemptId: attemptId, problemId: terminalId)
+        let grades = try #require(try store.attemptDetail(id: attemptId).items.first { $0.problem.id == terminalId }?.grades)
+        #expect(grades.count == 2 && grades.last?.score == 10)
+    }
+
+    @Test func gradingIsDeterministic() throws {
+        let store = try terminalStore()
+        let ws = store.sandbox.workspace(attemptId: 99, problemId: 1)
+        try store.sandbox.prepare(ws, setup: "mkdir a")
+        let checks = [SandboxCheck(description: "a", command: "test -d a", points: 5), SandboxCheck(description: "b", command: "test -d b", points: 5)]
+        #expect(store.sandbox.runChecks(checks, in: ws) == store.sandbox.runChecks(checks, in: ws))
+    }
+}

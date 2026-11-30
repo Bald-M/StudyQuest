@@ -123,6 +123,28 @@ private func int(_ value: JSONValue?) -> Int64? {
         #expect(try store.attemptDetail(id: attempt.id!).items.allSatisfy { $0.grades.isEmpty })
     }
 
+    @Test func submitGradingRejectsTerminal() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("studyquest-mcp-test-\(UUID().uuidString)")
+        let store = try StudyStore(database: AppDatabase(url: dir.appendingPathComponent("test.sqlite")), clock: SystemClock(),
+                                   notifier: NoopChangeNotifier(), sandbox: SandboxRunner(root: dir.appendingPathComponent("sandboxes")))
+        let handlers = ToolHandlers(store: store, clientName: { "claude-code" })
+        let terminal = ProblemInput(stageIndex: 0, moduleKey: nil, kind: .terminal, prompt: "建 a", options: nil, referenceAnswer: "mkdir a",
+                                    rubric: "", maxScore: 10, difficulty: .easy, tags: nil,
+                                    sandbox: SandboxSpec(setup: nil, checks: [SandboxCheck(description: "a", command: "test -d a", points: 10)]))
+        let id = try store.createAssignment(AssignmentInput(stageIndex: 0, moduleKey: nil, title: "作业", problemIds: nil, problems: [terminal]),
+                                            source: "test")
+        let attempt = try store.startAssignment(id: id)
+        let problemId = try #require(try store.attemptDetail(id: attempt.id!).items.first?.problem.id)
+        try store.submit(attemptId: attempt.id!)
+        let result = handlers.call(name: "submit_grading", arguments: [
+            "attempt_id": .number(Double(attempt.id!)),
+            "grades": .array([.object(["problem_id": .number(Double(problemId)), "score": .number(10), "feedback": .string("x")])]),
+        ])
+        #expect(result.isError)
+        #expect(result.text.contains("终端题由应用自动判分"))
+        #expect(try store.attemptDetail(id: attempt.id!).items.allSatisfy { $0.grades.isEmpty })
+    }
+
     @Test func listMistakesWithRefailedProblem() throws {
         let clock = FixedClock(Date(timeIntervalSince1970: 1_800_000_000))
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("studyquest-mcp-test-\(UUID().uuidString)")

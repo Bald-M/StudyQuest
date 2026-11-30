@@ -13,6 +13,7 @@ let package = Package(
     dependencies: [
         .package(url: "https://github.com/groue/GRDB.swift.git", exact: "7.8.0"),
         .package(url: "https://github.com/modelcontextprotocol/swift-sdk.git", exact: "0.10.1"),
+        .package(url: "https://github.com/migueldeicaza/SwiftTerm.git", exact: "1.5.1"),
     ],
     targets: [
         .target(
@@ -25,7 +26,7 @@ let package = Package(
             swiftSettings: v5),
         .executableTarget(
             name: "StudyQuest",
-            dependencies: ["StudyCore"],
+            dependencies: ["StudyCore", .product(name: "SwiftTerm", package: "SwiftTerm")],
             swiftSettings: v5),
         .executableTarget(
             name: "studyquest-mcp",

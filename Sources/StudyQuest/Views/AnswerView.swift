@@ -177,6 +177,10 @@ struct AnswerView: View {
         case .coding, .project:
             CodeEditor(text: Binding(get: { answers[id] ?? "" }, set: { set(id, $0) }), isEditable: answering)
                 .frame(minHeight: problem.kind == .coding ? 220 : 280)
+        case .terminal:
+            TerminalProblemView(sandbox: model.sandbox, attemptId: attemptId, problem: problem) { history in
+                if history != answers[id] { set(id, history) }
+            }
         }
     }
 
@@ -187,6 +191,7 @@ struct AnswerView: View {
         case .shortAnswer: "简答"
         case .coding: "编程"
         case .project: "项目"
+        case .terminal: "终端"
         }
     }
 

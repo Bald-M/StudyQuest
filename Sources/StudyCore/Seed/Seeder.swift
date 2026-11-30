@@ -26,6 +26,7 @@ enum Seeder {
             var rubric: String
             var maxScore: Double
             var tags: [String]
+            var sandbox: SandboxSpec?
         }
         var stages: [StageEntry]
         var stageZeroCards: [CardEntry]
@@ -63,8 +64,29 @@ enum Seeder {
             var problem = Problem(
                 stageIndex: 0, moduleId: moduleIds[p.module], kind: p.kind, prompt: p.prompt, options: p.options,
                 referenceAnswer: p.referenceAnswer, rubric: p.rubric, maxScore: p.maxScore,
-                difficulty: p.difficulty, tags: p.tags, source: "seed", createdAt: now)
+                difficulty: p.difficulty, tags: p.tags, source: "seed", createdAt: now, sandbox: p.sandbox)
             try problem.insert(db)
+        }
+    }
+
+    /// 老库补题：把种子里的终端题补进已有数据库，按 (模块, 题干) 去重。必须在写事务内调用。
+    static func insertMissingTerminalProblems(_ db: Database, now: Date) throws {
+        let payload = try JSONDecoder().decode(Payload.self, from: Data(CurriculumData.json.utf8))
+        let moduleIds = Dictionary(try Module.fetchAll(db).map { ($0.key, $0.id!) }, uniquingKeysWith: { first, _ in first })
+        for p in payload.stageZeroProblems where p.kind == .terminal {
+            let moduleId = moduleIds[p.module]
+            let exists = try Problem.filter(Column("moduleId") == moduleId && Column("prompt") == p.prompt).fetchCount(db) > 0
+            guard !exists else { continue }
+            // 迁移 v5 调用：用原始 SQL 和固定列名，以后 Problem 加字段时老库升级仍能按顺序跑过 v5。
+            func json<T: Encodable>(_ value: T) throws -> String { String(decoding: try JSONEncoder().encode(value), as: UTF8.self) }
+            try db.execute(
+                sql: """
+                    INSERT INTO problem (stageIndex, moduleId, kind, prompt, options, referenceAnswer, rubric, maxScore,
+                                         difficulty, tags, source, createdAt, sectionId, sandbox)
+                    VALUES (0, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'seed', ?, NULL, ?)
+                    """,
+                arguments: [moduleId, p.kind.rawValue, p.prompt, try json(p.options), p.referenceAnswer, p.rubric, p.maxScore,
+                            p.difficulty.rawValue, try json(p.tags), now, try p.sandbox.map(json)])
         }
     }
 }

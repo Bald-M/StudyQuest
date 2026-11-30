@@ -21,13 +21,16 @@ public final class StudyStore: Sendable {
     let database: AppDatabase
     public let clock: Clock
     let notifier: ChangeNotifier
+    /// 终端题的工作区与检查执行器。
+    public let sandbox: SandboxRunner
 
     var pool: DatabasePool { database.pool }
 
-    public init(database: AppDatabase, clock: Clock, notifier: ChangeNotifier) throws {
+    public init(database: AppDatabase, clock: Clock, notifier: ChangeNotifier, sandbox: SandboxRunner? = nil) throws {
         self.database = database
         self.clock = clock
         self.notifier = notifier
+        self.sandbox = try sandbox ?? SandboxRunner(root: SandboxRunner.defaultRoot())
         let now = clock.now()
         let today = clock.today()
         try database.pool.write { try Seeder.seedIfEmpty($0, now: now, today: today) }

@@ -192,6 +192,15 @@ extension StudyStore {
         }
     }
 
+    /// 启动时清理终端题工作区：保留作答中的，以及 30 天内提交或判分的；其余（含作答已不存在的）删除。
+    public func cleanUpSandboxes() throws {
+        let cutoff = clock.now().addingTimeInterval(-30 * 86_400)
+        let keep = Set(try attempts(examId: nil, status: nil).filter { attempt in
+            attempt.status == .inProgress || (attempt.gradedAt ?? attempt.submittedAt ?? attempt.startedAt) > cutoff
+        }.compactMap(\.id))
+        sandbox.cleanup { keep.contains($0) }
+    }
+
     /// 某份作业的全部作答，最新的在前。
     public func attempts(assignmentId: Int64) throws -> [Attempt] {
         try pool.read {
