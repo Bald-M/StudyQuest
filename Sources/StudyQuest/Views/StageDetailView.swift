@@ -80,8 +80,12 @@ struct StageDetailView: View {
 
     private func modulesSection(_ detail: AppModel.StageDetail) -> some View {
         Section("模块") {
-            ForEach(detail.modules) { module in
-                moduleRow(module, sections: module.id.flatMap { detail.sectionCounts[$0] })
+            if textbooks.rows.isEmpty {
+                Text("导入教材后显示模块。").foregroundStyle(.secondary)
+            } else {
+                ForEach(detail.modules) { module in
+                    moduleRow(module, sections: module.id.flatMap { detail.sectionCounts[$0] })
+                }
             }
             if let moduleError { Text(moduleError).font(.caption).foregroundStyle(.red) }
         }
