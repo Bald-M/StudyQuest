@@ -37,25 +37,26 @@ enum ProcessRunner {
             throw SandboxError.unavailable("无法启动 \(executable)（\(String(cString: strerror(status)))）")
         }
 
-        // 一直读到管道关闭，避免子进程写满管道卡住；只保留前 outputLimit 字节。
+        // 在本线程非阻塞地边读边等：避免子进程写满管道卡住，也不占用 GCD 线程池。只保留前 outputLimit 字节。
+        _ = fcntl(readEnd, F_SETFL, fcntl(readEnd, F_GETFL) | O_NONBLOCK)
+        defer { close(readEnd) }
         let collected = OutputBuffer(limit: outputLimit)
-        let reader = DispatchGroup()
-        reader.enter()
-        DispatchQueue.global().async {
-            var buffer = [UInt8](repeating: 0, count: 8192)
+        var buffer = [UInt8](repeating: 0, count: 8192)
+        /// 读完当前可读的数据；读到 EOF 返回 true。
+        func drain() -> Bool {
             while true {
                 let n = read(readEnd, &buffer, buffer.count)
-                if n <= 0 { break }
-                collected.append(buffer[0..<n])
+                if n > 0 { collected.append(buffer[0..<n]); continue }
+                return n == 0
             }
-            close(readEnd)
-            reader.leave()
         }
 
         let deadline = Date().addingTimeInterval(timeout)
         var exitCode: Int32?
         var waitStatus: Int32 = 0
+        var eof = false
         while true {
+            if !eof { eof = drain() }
             let done = waitpid(pid, &waitStatus, WNOHANG)
             if done == pid {
                 exitCode = (waitStatus & 0x7f) == 0 ? (waitStatus >> 8) & 0xff : 128 + (waitStatus & 0x7f)
@@ -68,9 +69,13 @@ enum ProcessRunner {
             }
             usleep(10_000)
         }
-        // 留在进程组里的后台子进程也一并结束，管道才会关闭
+        // 留在进程组里的后台子进程也一并结束；之后最多再等 1 秒把剩余输出读完。
         kill(-pid, SIGKILL)
-        reader.wait()
+        let drainDeadline = Date().addingTimeInterval(1)
+        while !eof, Date() < drainDeadline {
+            eof = drain()
+            if !eof { usleep(10_000) }
+        }
         return (exitCode, collected.text)
     }
 }
