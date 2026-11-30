@@ -18,7 +18,7 @@ public enum ToolCatalog {
                  inputSchema: object(["stage_index": integer("阶段序号 0–9")], required: ["stage_index"])),
         ToolSpec(name: "create_cards", description: "批量创建复习卡片。",
                  inputSchema: object(["cards": array(card)], required: ["cards"])),
-        ToolSpec(name: "create_problems", description: "批量创建题目（加入题库，不组成作业）。",
+        ToolSpec(name: "create_problems", description: "批量创建题目（加入题库，不组成作业）。终端题（kind=terminal）的路径写成相对工作区或 ~/…，保存前会在沙箱里实测：参考答案须通过全部检查，只执行 setup 不能全部通过。",
                  inputSchema: object(["problems": array(problem)], required: ["problems"])),
         ToolSpec(name: "create_assignment", description: "用已有题目 id 或内联新题创建今日作业。",
                  inputSchema: object(["assignment": assignment], required: ["assignment"])),
@@ -53,11 +53,22 @@ public enum ToolCatalog {
 
     private static let problem = object([
         "stage_index": integer("阶段序号 0–9"), "module_key": string("模块 key，可省略"),
-        "kind": enumeration(["singleChoice", "multipleChoice", "shortAnswer", "coding", "project"], "题型"),
+        "kind": enumeration(["singleChoice", "multipleChoice", "shortAnswer", "coding", "project", "terminal"],
+                            "题型；terminal 为终端题：学习者在沙箱 zsh 里操作，交卷后按 sandbox.checks 自动判分"),
         "prompt": string("题干"), "options": array(string("选项（选择题必填）")),
         "reference_answer": string("参考答案"), "rubric": string("评分标准"), "max_score": number("满分，必须大于 0"),
         "difficulty": enumeration(["easy", "medium", "hard"], "难度"), "tags": array(string("标签")),
+        "sandbox": sandbox,
     ], required: ["stage_index", "kind", "prompt", "reference_answer", "rubric", "max_score", "difficulty"])
+
+    private static let sandbox = object([
+        "setup": string("可选：学习者开始前在工作区执行的 zsh 脚本，用来准备初始文件"),
+        "checks": array(object([
+            "description": string("检查项说明，判分反馈里显示"),
+            "command": string("在工作区 ~ 下执行的 zsh 命令，退出码 0 为通过"),
+            "points": number("分值；所有检查分值之和必须等于 max_score"),
+        ], required: ["description", "command", "points"])),
+    ], required: ["checks"])
 
     private static let assignment = object([
         "stage_index": integer("阶段序号 0–9"), "module_key": string("模块 key，可省略"), "title": string("作业标题"),
