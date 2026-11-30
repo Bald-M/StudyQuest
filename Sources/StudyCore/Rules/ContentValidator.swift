@@ -89,6 +89,7 @@ public enum ContentValidator {
         if spec.checks.contains(where: { $0.command.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) {
             errors.append("检查命令不能为空")
         }
+        if spec.checks.contains(where: { !($0.points > 0) }) { errors.append("检查分值必须大于 0") }
         let total = spec.checks.reduce(0) { $0 + $1.points }
         if abs(total - p.maxScore) > 0.0001 {
             errors.append("检查分值之和（\(NumberText.score(total))）必须等于满分（\(NumberText.score(p.maxScore))）")

@@ -216,9 +216,12 @@ struct ResultView: View {
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
                     }
-                    HStack {
-                        Button("申请复判") { Task { await regrade(problemId) } }.disabled(busy)
-                        if regradingProblem == problemId { ProgressView().controlSize(.small) }
+                    // 终端题判分后工作区即被删除，无法复判
+                    if grade.grader != "sandbox" {
+                        HStack {
+                            Button("申请复判") { Task { await regrade(problemId) } }.disabled(busy)
+                            if regradingProblem == problemId { ProgressView().controlSize(.small) }
+                        }
                     }
                     if let message = regradeErrors[problemId] { Text(message).font(.caption).foregroundStyle(.red) }
                 }

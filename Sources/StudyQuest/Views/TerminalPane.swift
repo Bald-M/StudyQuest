@@ -69,6 +69,7 @@ struct TerminalProblemView: View {
                 Text("这里的 ~ 是本题专用的工作区，命令不会改动电脑上的其他文件。")
                     .font(.caption).foregroundStyle(.secondary)
                 Spacer()
+                Button("重新打开终端") { Task { await reopen() } }.disabled(!ready)
                 Button("重置工作区") { confirmReset = true }.disabled(!ready)
             }
         }
@@ -90,6 +91,15 @@ struct TerminalProblemView: View {
         } message: {
             Text("重置会删除工作区里的所有改动，并恢复题目的初始文件。")
         }
+    }
+
+    /// 输入 exit 后终端就结束了：保留工作区，只换一个新的终端会话。
+    private func reopen() async {
+        ready = false
+        let (sandbox, workspace) = (sandbox, workspace)
+        await Task.detached { sandbox.terminateTerminal(workspace) }.value
+        generation += 1
+        ready = true
     }
 
     private func prepare(reset: Bool) async {

@@ -3,11 +3,17 @@ import Foundation
 
 /// 启动子进程（放进新的进程组），合并 stdout/stderr，超时后杀掉整个进程组。
 enum ProcessRunner {
-    static func run(executable: String, args: [String], environment: [String: String], directory: String,
-                    timeout: TimeInterval, outputLimit: Int) throws -> (exitCode: Int32?, output: String) {
+    /// 两端都设 FD_CLOEXEC：同时启动的其他子进程（如内嵌终端）不会继承写端，否则读端一直等不到 EOF。
+    static func makePipe() throws -> (readEnd: Int32, writeEnd: Int32) {
         var fds: [Int32] = [0, 0]
         guard pipe(&fds) == 0 else { throw SandboxError.unavailable("无法创建管道") }
-        let (readEnd, writeEnd) = (fds[0], fds[1])
+        for fd in fds { _ = fcntl(fd, F_SETFD, fcntl(fd, F_GETFD) | FD_CLOEXEC) }
+        return (fds[0], fds[1])
+    }
+
+    static func run(executable: String, args: [String], environment: [String: String], directory: String,
+                    timeout: TimeInterval, outputLimit: Int) throws -> (exitCode: Int32?, output: String) {
+        let (readEnd, writeEnd) = try makePipe()
 
         var actions: posix_spawn_file_actions_t?
         posix_spawn_file_actions_init(&actions)

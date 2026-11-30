@@ -209,10 +209,16 @@ public final class SandboxRunner: Sendable {
         return String(decoding: data, as: UTF8.self)
     }
 
-    /// 删除 shouldKeep 返回 false 的 attempt-<id> 目录。
+    /// 删除 shouldKeep 返回 false 的 attempt-<id> 目录，以及 1 小时前留下的 verify-* 目录（出题校验中途崩溃的残留）。
     public func cleanup(shouldKeep: (Int64) -> Bool) {
         let fm = FileManager.default
         guard let names = try? fm.contentsOfDirectory(atPath: root.path) else { return }
+        let cutoff = Date().addingTimeInterval(-3600)
+        for name in names where name.hasPrefix("verify-") {
+            let url = root.appendingPathComponent(name)
+            guard let modified = (try? fm.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date, modified < cutoff else { continue }
+            try? fm.removeItem(at: url)
+        }
         for name in names where name.hasPrefix("attempt-") {
             guard let id = Int64(name.dropFirst("attempt-".count)), !shouldKeep(id) else { continue }
             try? fm.removeItem(at: root.appendingPathComponent(name))

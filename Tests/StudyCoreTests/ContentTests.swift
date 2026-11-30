@@ -40,6 +40,18 @@ private func problem(stage: Int = 0, prompt: String = "题干", kind: ProblemKin
         #expect(ContentValidator.validate(terminalInput(), stages: stages, modules: modules).isEmpty)
     }
 
+    @Test func terminalCheckPointsMustBePositive() throws {
+        let store = try makeStore()
+        let stages = try store.stages()
+        let modules = try stages.flatMap { try store.modules(stage: $0.index) }
+        var p = terminalInput()
+        for points in [0.0, -1.0] {
+            p.sandbox = SandboxSpec(setup: nil, checks: [SandboxCheck(description: "有 a/b/c", command: "test -d a/b/c", points: 10 - points),
+                                                         SandboxCheck(description: "无分", command: "true", points: points)])
+            #expect(ContentValidator.validate(p, stages: stages, modules: modules) == ["检查分值必须大于 0"])
+        }
+    }
+
     @Test func nonTerminalProblemRejectsSandbox() throws {
         let store = try makeStore()
         let stages = try store.stages()

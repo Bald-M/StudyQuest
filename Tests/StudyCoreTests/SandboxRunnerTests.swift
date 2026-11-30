@@ -180,4 +180,24 @@ func isAlive(_ pid: Int32) -> Bool { kill(pid, 0) == 0 }
         #expect(runner.exists(a))
         #expect(!runner.exists(b))
     }
+
+    @Test func cleanupRemovesStaleVerifyDirectories() throws {
+        let (runner, root) = makeRunner()
+        let fm = FileManager.default
+        let stale = root.appendingPathComponent("verify-stale")
+        let fresh = root.appendingPathComponent("verify-fresh")
+        try fm.createDirectory(at: stale, withIntermediateDirectories: true)
+        try fm.createDirectory(at: fresh, withIntermediateDirectories: true)
+        try fm.setAttributes([.modificationDate: Date().addingTimeInterval(-2 * 3600)], ofItemAtPath: stale.path)
+        runner.cleanup { _ in true }
+        #expect(!fm.fileExists(atPath: stale.path))
+        #expect(fm.fileExists(atPath: fresh.path))
+    }
+
+    @Test func pipeEndsAreCloseOnExec() throws {
+        let (readEnd, writeEnd) = try ProcessRunner.makePipe()
+        defer { close(readEnd); close(writeEnd) }
+        #expect(fcntl(readEnd, F_GETFD) & FD_CLOEXEC != 0)
+        #expect(fcntl(writeEnd, F_GETFD) & FD_CLOEXEC != 0)
+    }
 }

@@ -27,3 +27,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - Settings: the MCP section no longer shows the `studyquest-mcp` path or the per-client command hints.
+- Terminal problems: a "Reopen terminal" button starts a new shell after `exit` without resetting the workspace.
+- Terminal problems: the "Request regrade" button is hidden for sandbox-graded answers, since the workspace is deleted after grading.
+- MCP `create_problems` rejects terminal check points that are zero or negative.
+
+### Fixed
+
+- Terminal problems: commands typed just before submitting are no longer missing from the saved answer.
+- Leftover `verify-*` sandbox directories older than an hour are cleaned up at launch, and the cleanup no longer runs on the main thread.

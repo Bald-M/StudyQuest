@@ -247,9 +247,23 @@ struct AnswerView: View {
     }
 
     private func flushAll() {
+        syncTerminalHistory()
         for id in Array(dirty) { save(id) }
         for task in saveTasks.values { task.cancel() }
         saveTasks = [:]
+    }
+
+    /// 终端题的历史每 2 秒才同步一次：交卷和落盘前再读一次，免得漏掉最后几条命令。
+    private func syncTerminalHistory() {
+        guard answering, let detail else { return }
+        for problem in detail.items.map(\.problem) where problem.kind == .terminal {
+            guard let id = problem.id else { continue }
+            let text = model.sandbox.historyText(model.sandbox.workspace(attemptId: attemptId, problemId: id))
+            if !text.isEmpty, text != answers[id] {
+                answers[id] = text
+                dirty.insert(id)
+            }
+        }
     }
 
     // MARK: 提示、交卷、判卷
