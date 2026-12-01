@@ -9,12 +9,12 @@ struct TodayView: View {
     @State private var noteError: String?
 
     var body: some View {
-        Form {
+        CardPage {
             if let today = model.today {
                 header(today.progress)
                 autoGenSection(today.autoGen)
                 reviewSection(today)
-                Section("错题") {
+                CardSection("错题") {
                     row("exclamationmark.bubble", today.dueMistakes > 0 ? "到期 \(today.dueMistakes) 道" : "没有到期错题") {
                         model.selection = .mistakes
                     }
@@ -26,7 +26,6 @@ struct TodayView: View {
                 Text(error).foregroundStyle(.red)
             }
         }
-        .formStyle(.grouped)
         .navigationTitle("今日")
         .onAppear { note = (try? model.dailyNoteText()) ?? "" }
     }
@@ -36,7 +35,7 @@ struct TodayView: View {
     private func header(_ progress: ProgressSummary) -> some View {
         let base = XPRules.xpForNextLevel(progress.level - 1)
         let span = max(1, progress.nextLevelXP - base)
-        return Section {
+        return CardSection {
             HStack(spacing: 24) {
                 Label("今日经验 \(progress.xpToday)", systemImage: "star.fill").foregroundStyle(.orange)
                 Label("连续 \(progress.streak) 天", systemImage: "flame.fill").foregroundStyle(.red)
@@ -57,11 +56,11 @@ struct TodayView: View {
         case .disabled, .done:
             EmptyView()
         case .notConfigured:
-            Section("自动出题") {
+            CardSection("自动出题") {
                 Label("去设置配置 AI，或让 AI 助手通过 MCP 出题", systemImage: "info.circle").foregroundStyle(.secondary)
             }
         case .running:
-            Section("自动出题") {
+            CardSection("自动出题") {
                 HStack {
                     ProgressView().controlSize(.small)
                     Text("正在生成今日作业…")
@@ -70,7 +69,7 @@ struct TodayView: View {
                 }
             }
         case .failed(let errors):
-            Section("自动出题失败") {
+            CardSection("自动出题失败") {
                 ForEach(errors, id: \.self) { Text($0).foregroundStyle(.red) }
                 retryButton
             }
@@ -85,7 +84,7 @@ struct TodayView: View {
     // MARK: 复习、作业、考试
 
     private func reviewSection(_ today: TodaySummary) -> some View {
-        Section("复习") {
+        CardSection("复习") {
             row("rectangle.on.rectangle", today.dueCards > 0 ? "到期 \(today.dueCards) 张" : "今日没有待复习卡片") {
                 model.selection = .review
             }
@@ -96,7 +95,7 @@ struct TodayView: View {
     }
 
     private func assignmentsSection(_ assignments: [Assignment]) -> some View {
-        Section("作业") {
+        CardSection("作业") {
             if assignments.isEmpty { Text("今天还没有作业").foregroundStyle(.secondary) }
             ForEach(assignments) { assignment in
                 row(assignment.status == .completed ? "checkmark.circle.fill" : "square.and.pencil", assignment.title) {
@@ -108,7 +107,7 @@ struct TodayView: View {
     }
 
     private func examsSection(_ today: TodaySummary) -> some View {
-        Section("考试") {
+        CardSection("考试") {
             if today.readyExams.isEmpty { Text("没有可参加的考试").foregroundStyle(.secondary) }
             if today.draftExams > 0 {
                 row("doc.badge.ellipsis", "有 \(today.draftExams) 份试卷待确认") { model.selection = .exams }
@@ -128,7 +127,7 @@ struct TodayView: View {
     // MARK: 今日总结
 
     private func noteSection(_ today: TodaySummary) -> some View {
-        Section("今日总结") {
+        CardSection("今日总结") {
             TextEditor(text: $note)
                 .frame(height: 3 * 20 + 12)
                 .font(.body)
