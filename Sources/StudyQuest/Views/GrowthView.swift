@@ -11,10 +11,10 @@ struct GrowthView: View {
     @State private var loadError: String?
 
     var body: some View {
-        Form {
+        CardPage {
             if let progress = model.progress { levelSection(progress) }
             trendSection
-            Section("阶段") {
+            CardSection("阶段") {
                 ForEach(stages) { stage in
                     HStack {
                         Text("阶段 \(stage.index)：\(stage.title)")
@@ -25,7 +25,6 @@ struct GrowthView: View {
             }
             if let loadError { Text(loadError).foregroundStyle(.red) }
         }
-        .formStyle(.grouped)
         .navigationTitle("成长")
         .onAppear(perform: reload)
         .onChange(of: model.revision) { reload() }
@@ -34,7 +33,7 @@ struct GrowthView: View {
     private func levelSection(_ progress: ProgressSummary) -> some View {
         let base = XPRules.xpForNextLevel(progress.level - 1)
         let span = max(1, progress.nextLevelXP - base)
-        return Section {
+        return CardSection {
             HStack(spacing: 24) {
                 Text("Lv.\(progress.level)").font(.largeTitle.bold())
                 Label("总经验 \(progress.xp)", systemImage: "star.fill").foregroundStyle(.orange)
@@ -49,7 +48,7 @@ struct GrowthView: View {
     }
 
     private var trendSection: some View {
-        Section("考试得分") {
+        CardSection("考试得分") {
             if scores.isEmpty {
                 Text("还没有已判卷的考试").foregroundStyle(.secondary)
             } else {

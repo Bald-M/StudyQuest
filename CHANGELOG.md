@@ -26,4 +26,5 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Today, stage detail, exams, and growth pages now widen with the window (up to 1000 pt) instead of staying at a fixed 600 pt column.
 - Settings: the MCP section no longer shows the `studyquest-mcp` path or the per-client command hints.

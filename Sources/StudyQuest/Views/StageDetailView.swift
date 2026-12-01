@@ -38,14 +38,13 @@ struct StageDetailView: View {
     var body: some View {
         Group {
             if let detail {
-                Form {
+                CardPage {
                     overview(detail.stage)
                     modulesSection(detail)
                     TextbooksSection(controller: textbooks)
                     materialsSection(detail.modules)
                     examSection(detail)
                 }
-                .formStyle(.grouped)
             } else {
                 ContentUnavailableView(loadError ?? "加载中…", systemImage: "map")
             }
@@ -60,7 +59,7 @@ struct StageDetailView: View {
     // MARK: 简介与过关规则
 
     private func overview(_ stage: Stage) -> some View {
-        Section {
+        CardSection {
             Text(stage.summary)
             LabeledContent("预计时间", value: stage.estimatedWeeks)
             LabeledContent("过关规则") {
@@ -79,7 +78,7 @@ struct StageDetailView: View {
     // MARK: 模块
 
     private func modulesSection(_ detail: AppModel.StageDetail) -> some View {
-        Section("模块") {
+        CardSection("模块") {
             if textbooks.rows.isEmpty {
                 Text("导入教材后显示模块。").foregroundStyle(.secondary)
             } else {
@@ -150,7 +149,7 @@ struct StageDetailView: View {
     }
 
     private func listSection(_ title: String, _ items: [String], icon: String) -> some View {
-        Section(title) {
+        CardSection(title) {
             ForEach(items, id: \.self) { Label($0, systemImage: icon) }
         }
     }
@@ -160,7 +159,7 @@ struct StageDetailView: View {
     private func gateText(_ detail: AppModel.StageDetail) -> String { gateDescription(detail.gate, modules: detail.modules) }
 
     private func examSection(_ detail: AppModel.StageDetail) -> some View {
-        Section("阶段考试（Boss）") {
+        CardSection("阶段考试（Boss）") {
             Label(gateText(detail), systemImage: detail.gate == .open ? "flame.fill" : "hourglass")
                 .foregroundStyle(detail.gate == .open ? .red : .secondary)
             HStack {

@@ -4,7 +4,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// 教材列表的状态与动作：列表、导入、挂模块、从原文件更新、删除。
-/// 阶段详情（`stageIndex` 为该阶段）与资料库（`stageIndex` 为 nil，列出全部阶段）共用；表单行与弹出内容分开挂，弹出内容挂在 Form 之外，只出现一次。
+/// 阶段详情（`stageIndex` 为该阶段）与资料库（`stageIndex` 为 nil，列出全部阶段）共用；行内容与弹出内容分开挂，弹出内容挂在页面外层，只出现一次。
 @MainActor @Observable final class TextbooksController {
     enum ActiveSheet: Identifiable {
         case importing(ParsedTextbook, sourcePath: String)
@@ -110,12 +110,12 @@ import UniformTypeIdentifiers
     }
 }
 
-/// 表单里的“教材”区，只放行内容；弹出内容见 `TextbooksPresentations`。
+/// 阶段详情里的“教材”区，只放行内容；弹出内容见 `TextbooksPresentations`。
 struct TextbooksSection: View {
     let controller: TextbooksController
 
     var body: some View {
-        Section("教材") {
+        CardSection("教材") {
             if controller.rows.isEmpty {
                 Text("还没有教材。可以导入 .md、.pdf 文件或 Markdown 文件夹。").foregroundStyle(.secondary)
             }
@@ -167,7 +167,7 @@ struct TextbookRowView: View {
     }
 }
 
-/// 教材区的表单、确认框、提示与加载；挂在 Form 外层容器上，避免在列表式 Form 里重复出现。
+/// 教材区的表单、确认框、提示与加载；挂在页面外层容器上，避免随行重复出现。
 struct TextbooksPresentations: ViewModifier {
     @Bindable var controller: TextbooksController
 

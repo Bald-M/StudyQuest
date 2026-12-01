@@ -27,15 +27,15 @@ struct ExamsView: View {
 
     var body: some View {
         ScrollViewReader { proxy in
-            Form {
+            CardPage {
                 if let actionError { Text(actionError).foregroundStyle(.red) }
                 if groups.isEmpty {
-                    Section {
+                    CardSection {
                         Text(loadError ?? "还没有试卷。在阶段详情里生成阶段考试，或让 Claude Code 录入。").foregroundStyle(.secondary)
                     }
                 }
                 ForEach(groups) { group in
-                    Section("阶段 \(group.stage.index)：\(group.stage.title)") {
+                    CardSection("阶段 \(group.stage.index)：\(group.stage.title)") {
                         ForEach(group.rows) { row in
                             examRow(group, row)
                                 .id(row.id)
@@ -46,7 +46,6 @@ struct ExamsView: View {
                 }
                 interviewSection
             }
-            .formStyle(.grouped)
             .onAppear { reload(); focusSelected(proxy) }
             .onChange(of: model.revision) { reload() }
             .onChange(of: model.selectedExamId) { focusSelected(proxy) }
@@ -136,7 +135,7 @@ struct ExamsView: View {
     // MARK: 模拟面试
 
     private var interviewSection: some View {
-        Section("模拟面试") {
+        CardSection("模拟面试") {
             let scored = interviews.compactMap(\.score).prefix(3)
             HStack {
                 Button("开始新面试") { interviewTarget = InterviewTarget(id: nil) }
